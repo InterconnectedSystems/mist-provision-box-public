@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { MIST_WS_HOSTS } from "../../engine/util.js";
 import { startFakeSwitch } from "./fakeswitch.mjs";
-import { CONDUCTOR, ORG_ID, PHY_MAC, VAN_SITE, conductor, mist, setSelfRole, shellSession } from "./fixtures.mjs";
+import { CONDUCTOR, ORG_ID, PHY_MAC, VAN_SITE, cliReply, conductor, mist, setSelfRole, shellSession } from "./fixtures.mjs";
 import { readXlsx, sheetPage } from "./sheetview.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -64,7 +64,10 @@ const fakeSwitch = await startFakeSwitch({
       grow: { "traffic-statistics/input-bytes": 2400000, "traffic-statistics/output-bytes": 1800000 } },
     "020000000401": { name: "van-core-1", mtu: 9216, description: "van-acc-1",
       grow: { "traffic-statistics/input-bytes": 2300000, "ethernet-mac-statistics/input-crc-errors": 6, "input-error-list/input-errors": 6 } },
+    "020000000402": { name: "van-core-2", mtu: 9216, description: "van-acc-1" },
   },
+  // Switch Fabric Load and Disable Down Ports ask for more than interface counters.
+  reply: cliReply,
 });
 
 // ---- Browser ----------------------------------------------------------------
@@ -397,6 +400,32 @@ try {
   await grabXlsx("bgp-sessions");
   await shot("09h-bgp-sessions", "BGP Sessions — switch EVPN, WAN-edge BGP and SSR/SRX peer paths, problems first");
 
+  // ---- 1.8.0: the form-driven tools -------------------------------------------------
+  await runTool("oui-device-finder", { single: "site-hq", params: { ouis: "00:04:5f", duration: "1d" } });
+  await grabXlsx("oui-device-finder");
+  await shot("09l-oui-device-finder", "OUI Device Finder — every desk phone with OUI 00:04:5f: switch, port, profile, PoE draw and LLDP");
+
+  await runTool("stp-blocked-ports", { params: { duration: "7d" } });
+  await grabXlsx("stp-blocked-ports");
+  await shot("09o-stp-loop-ddos", "STP, Loop & DDoS Events — BPDU-guard blocks, an alternate port behind an unknown switch, a port loop and DDoS violations, worst first");
+
+  await runTool("wired-dot1x-supplicants", { single: "site-hq", params: { duration: "1d" } });
+  await grabXlsx("wired-dot1x-supplicants");
+  await shot("09p-wired-dot1x", "Wired 802.1X Supplicants — every supplicant by switch port, with identity, EAP type, NAC rule; failed attempts red, shared ports blue");
+
+  // Client Flow Explorer draws its own site view into the tool's area.
+  await click("#btnHome").catch(() => {});
+  await waitFor(`document.querySelector('[data-tool="client-flows"]')`, "client flows card");
+  await click(`[data-tool="client-flows"]`);
+  await waitFor(`document.querySelector('#p_siteId option[value="site-hq"]')`, "client flows sites");
+  await setChecked("#p_allSites", false);
+  await setValue("#p_siteId", "site-hq");
+  await setChecked("#p_srx", false);
+  await click("#btnRun");
+  await waitFor(`/Microsoft Teams/i.test(document.getElementById("toolHost").innerText) && !document.getElementById("btnRun").disabled`, "client flows site view", 60000);
+  await sleep(500);
+  await shot("09n-client-flow-explorer", "Client Flow Explorer — a site's applications by category, as the APs and the SSR saw them; pick one for its clients and sessions");
+
   // Flow Path Analyzer draws its own screen, and Mist only opens a switch CLI
   // for an admin token, so sign in as one. The flow at Vancouver: two switch
   // ports read live over the CLI (fakeswitch.mjs), the SSR's LAN and WAN ports
@@ -446,6 +475,45 @@ try {
   await evaluate(`${fpaBtn("Download .xlsx")}.click()`);
   await grabXlsx("flow-path-analyzer");
   await click("#btnHome");                             // closes the CLI sessions
+  await click("#btnHome");                             // closes the CLI sessions
+
+  // ---- 1.8.0: Switch Fabric Load (admin token: the CLI readings need one) ----------
+  await waitFor(`document.querySelector('[data-tool="switch-fabric-load"]:not([disabled])')`, "fabric load card");
+  await click(`[data-tool="switch-fabric-load"]`);
+  await waitFor(`document.querySelector('.sfl [data-site="${VAN_SITE}"]')`, "fabric load sites");
+  await setChecked(`.sfl [data-site="${VAN_SITE}"]`, true);
+  await click('.sfl-step[data-step="1"] [data-next]');
+  await waitFor(`document.querySelector('.sfl-step[data-step="2"] [data-sw]')`, "fabric load switches", 60000);
+  await setValue('.sfl-step[data-step="2"] [data-win]', "2");
+  await shot("09k1-fabric-load-switches", "Switch Fabric Load — the admin-token notice, the connected switches, the window and the CLI option",
+    ["#toolNotice", '.sfl-step[data-step="2"]']);
+  await click('.sfl-step[data-step="2"] [data-next]');
+  await waitFor(`document.querySelector('.sfl [data-now]')`, "fabric load countdown", 120000);
+  await sleep(65000);                                  // a minute of real counters
+  await click(".sfl [data-now]");
+  await waitFor(`document.querySelector('.sfl-step[data-step="4"] .sfl-site')`, "fabric load results", 180000);
+  await grabXlsx("switch-fabric-load");
+  await sleep(500);
+  await shot("09k-fabric-load-results", "Switch Fabric Load — how busy each site and switch is, what kind of load, and the findings with recommended actions",
+    ['.sfl-step[data-step="4"]']);
+
+  // ---- 1.8.0: Disable Down Switch Ports, up to its review step (nothing is sent) ----
+  await click("#btnHome");
+  await waitFor(`document.querySelector('[data-tool="switch-disable-down-ports"]:not([disabled])')`, "disable ports card");
+  await click(`[data-tool="switch-disable-down-ports"]`);
+  await waitFor(`document.querySelector('.ddp [data-site="${VAN_SITE}"]')`, "disable ports sites");
+  await setChecked(`.ddp [data-site="${VAN_SITE}"]`, true);
+  await click('.ddp-step[data-step="1"] [data-next]');
+  await waitFor(`document.querySelector('.ddp-step[data-step="2"] [data-sw]')`, "disable ports switches", 60000);
+  await evaluate(`document.querySelectorAll('.ddp-step[data-step="2"] [data-sw]').forEach((i) => { if (i.dataset.sw !== "020000000403" && i.checked) i.click(); })`);
+  await click('.ddp-step[data-step="2"] [data-next]');
+  await waitFor(`document.querySelector('.ddp-step[data-step="3"] [data-next]')`, "pre-change inventory", 120000);
+  await grabXlsx("switch-disable-down-ports");
+  await click('.ddp-step[data-step="3"] [data-next]');
+  await waitFor(`document.querySelector('.ddp-step[data-step="4"] [data-go]')`, "down ports review", 30000);
+  await sleep(400);
+  await shot("09m-disable-down-ports-review", "Disable Down Switch Ports (makes changes) — every down port and empty SFP cage ticked for review; LAG members and fabric links are never offered",
+    ["#toolNotice", '.ddp-step[data-step="4"]']);
   await click("#btnHome");                             // closes the CLI sessions
 
   // SSID Banned / Approved Clients draws its own screen, and only a token that can
@@ -521,6 +589,11 @@ try {
   await sheetShot("41-xlsx-ssid", "SSID Report workbook — SSIDs by Site sheet", "ssid-report", "SSIDs by Site");
   await sheetShot("42-xlsx-switch-report", "Switch Software Report workbook — Switches sheet", "switch-report", "Switches");
   await sheetShot("43-xlsx-flow-path", "Flow Path Analyzer workbook — Verdict sheet, the findings hop by hop", "flow-path-analyzer", "Verdict");
+  await sheetShot("44-xlsx-fabric-load", "Switch Fabric Load workbook — Switches sheet, scored per dimension", "switch-fabric-load", "Switches");
+  await sheetShot("45-xlsx-oui-devices", "OUI Device Finder workbook — Devices sheet", "oui-device-finder", "Devices");
+  await sheetShot("46-xlsx-disable-ports-pre", "Disable Down Switch Ports — PRE_CHANGE inventory workbook, Ports sheet", "switch-disable-down-ports", "Ports");
+  await sheetShot("47-xlsx-stp-findings", "STP, Loop & DDoS Events workbook — Findings sheet", "stp-blocked-ports", "Findings");
+  await sheetShot("48-xlsx-dot1x", "Wired 802.1X Supplicants workbook — Supplicants sheet", "wired-dot1x-supplicants", "Supplicants");
 
   // ---- Adding a tool with an AI assistant ----------------------------------------
   await go(extUrl("docs/view.html?doc=TOOL_PROMPT.md"));

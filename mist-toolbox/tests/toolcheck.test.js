@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  UNDECLARED_WRITE_WARNING, WRITE_WARNING, checkToolSource, detectWrites, toolFilename,
+  MAX_TOOL_BYTES, UNDECLARED_WRITE_WARNING, WRITE_WARNING, checkToolSource, detectWrites, toolFilename,
 } from "../lib/toolcheck.js";
 import { BUILTIN_TOOLS, validateTool } from "../tools/registry.js";
 
@@ -112,7 +112,8 @@ test("every shipped tool passes the upload check", async () => {
     assert.deepEqual(r.problems, [], file);
     // Read-only unless labelled: the built-ins that make changes declare it,
     // so they get the main warning and not the "undeclared" one.
-    const writes = ["ap-site-upgrade.js", "ssid-client-lists.js", "switch-site-upgrade.js"].includes(file);
+    const writes = ["ap-site-upgrade.js", "ssid-client-lists.js", "switch-disable-down-ports.js",
+      "switch-site-upgrade.js"].includes(file);
     assert.equal(r.writes, writes, file);
     assert.equal(r.writeWarnings.length, writes ? 1 : 0, file);
   }
@@ -133,4 +134,12 @@ test("toolFilename turns an upload name into a tools/ filename", () => {
   assert.equal(toolFilename("..evil/../x.js"), "evil-x.js");
   assert.equal(toolFilename("report v1.2.js"), "report-v1-2.js");
   assert.equal(toolFilename("!!!.js"), "");
+});
+
+test("a tool may be up to 4 MB, and no larger", () => {
+  const head = 'export default { id: "big", name: "Big", description: "A large but valid tool file.", run() {} };\n';
+  const fill = (n) => head + "// " + "x".repeat(n - head.length - 3);
+  assert.equal(MAX_TOOL_BYTES, 4 * 1024 * 1024);
+  assert.ok(!checkToolSource(fill(MAX_TOOL_BYTES), "big.js").problems.some((p) => /over 4 MB/.test(p)));
+  assert.ok(checkToolSource(fill(MAX_TOOL_BYTES + 1), "big.js").problems.some((p) => /over 4 MB/.test(p)));
 });

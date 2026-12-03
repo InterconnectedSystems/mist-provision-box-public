@@ -26,6 +26,10 @@ const mac = (n) => `020000${n.toString(16).padStart(6, "0")}`;
 
 // ---- Switches ---------------------------------------------------------------
 
+// Vancouver's switches carry Mist-style device ids: the toolbox opens a CLI
+// session (Switch Fabric Load, Disable Down Ports) only for real Mist ids.
+const devId = (sw) => (sw.site === VAN_SITE ? `00000000-0000-0000-1000-${sw.mac}` : sw.id);
+
 const SWITCHES = [
   { id: "dev-core", site: "site-hq", name: "hq-core", model: "EX4400-48P", serial: "DEMO4400A1", mac: mac(0x101), version: "23.4R2-S3", status: "connected", ip: "10.10.0.2",
     vc: [{ mac: mac(0x102), serial: "DEMO4400A2" }] },
@@ -112,7 +116,7 @@ function switchStats(sw) {
     });
   }
   const base = {
-    id: sw.id, mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, version: sw.version,
+    id: devId(sw), mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, version: sw.version,
     status: sw.status, ip: sw.ip, site_id: sw.site, type: "switch",
     uptime: sw.status === "connected" ? 1209600 + sw.mac.length * 3600 : 0,
     last_seen: NOW - (sw.status === "connected" ? 30 : 86400),
@@ -130,7 +134,7 @@ function switchStats(sw) {
 function inventory() {
   const rows = [];
   for (const sw of SWITCHES) {
-    rows.push({ id: sw.id, mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, site_id: sw.site,
+    rows.push({ id: devId(sw), mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, site_id: sw.site,
       connected: sw.status === "connected", type: "switch", vc_mac: sw.vc ? sw.mac : undefined });
     for (const m of sw.vc || []) {
       rows.push({ mac: m.mac, serial: m.serial, model: sw.model, site_id: sw.site, vc_mac: sw.mac,
@@ -170,7 +174,7 @@ const DEVICE_CLI = {
 
 function siteDevice(sw) {
   return {
-    id: sw.id, mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, site_id: sw.site, type: "switch",
+    id: devId(sw), mac: sw.mac, name: sw.name, model: sw.model, serial: sw.serial, site_id: sw.site, type: "switch",
     ...(DEVICE_CLI[sw.id] ? { additional_config_cmds: DEVICE_CLI[sw.id] } : {}),
     port_config: { "ge-0/0/0": { usage: "uplink" }, "ge-0/0/1-3": { usage: "ap" }, "ge-0/0/4-7": { usage: "access" } },
     port_usages: PORT_USAGES,
@@ -465,6 +469,187 @@ export function shellSession(path, host) {
   return { body: { session: `demo-${sw.mac}`, url: `wss://${host.replace(/^api\./, "api-ws.")}/ssh?jwt=${sw.mac}` } };
 }
 
+
+// ---- 1.8.0 tools: wired clients, 802.1X, STP / loop / DDoS, fabric load, apps ----
+
+// Wired clients per switch port. HQ's IDF switches carry desk phones from one
+// OUI (00:04:5f, the OUI Device Finder shot) and 802.1X laptops; one port has
+// two supplicants behind a desk switch, one supplicant fails. Vancouver's
+// access switch has learned MACs for the Disable Down Ports inventory.
+const PHONE_OUI = "00045f";
+const wired = (o) => ({ site_id: o.site, mac: o.mac, device_mac: [o.sw], port_id: [o.port], vlan: [o.vlan || 10],
+  ip: o.ip ? [o.ip] : [], timestamp: NOW - (o.ago || 120), manufacture: o.vendor || "",
+  ...(o.auth ? { auth_method: o.auth, auth_state: o.state || "authenticated", username: o.user ? [o.user] : [] } : {}) });
+const WIRED = {
+  "site-hq": [
+    wired({ site: "site-hq", sw: mac(0x111), port: "ge-0/0/4", mac: `${PHONE_OUI}a10101`, vlan: 20, ip: "10.10.20.31", vendor: "Avaya" }),
+    wired({ site: "site-hq", sw: mac(0x111), port: "ge-0/0/6", mac: `${PHONE_OUI}a10102`, vlan: 20, ip: "10.10.20.32", vendor: "Avaya" }),
+    wired({ site: "site-hq", sw: mac(0x112), port: "ge-0/0/4", mac: `${PHONE_OUI}a10103`, vlan: 20, ip: "10.10.20.33", vendor: "Avaya" }),
+    wired({ site: "site-hq", sw: mac(0x112), port: "ge-0/0/5", mac: `${PHONE_OUI}a10104`, vlan: 20, ip: "10.10.20.34", vendor: "Avaya", ago: 7200 }),
+    wired({ site: "site-hq", sw: mac(0x111), port: "ge-0/0/6", mac: mac(0xb10001), ip: "10.10.10.41", vendor: "Dell", auth: "dot1x", user: "alex@example.com" }),
+    wired({ site: "site-hq", sw: mac(0x111), port: "ge-0/0/7", mac: mac(0xb10002), ip: "10.10.10.42", vendor: "Lenovo", auth: "dot1x", user: "blair@example.com" }),
+    wired({ site: "site-hq", sw: mac(0x111), port: "ge-0/0/7", mac: mac(0xb10003), ip: "10.10.10.43", vendor: "Dell", auth: "dot1x", user: "casey@example.com" }),
+    wired({ site: "site-hq", sw: mac(0x112), port: "ge-0/0/6", mac: mac(0xb10004), vendor: "HP", auth: "dot1x", user: "devon@example.com", state: "unauthenticated" }),
+    wired({ site: "site-hq", sw: mac(0x112), port: "ge-0/0/7", mac: mac(0xb10005), ip: "10.10.10.45", vendor: "Apple", auth: "dot1x", user: "emery@example.com" }),
+    wired({ site: "site-hq", sw: mac(0x101), port: "ge-0/0/6", mac: mac(0xb10006), ip: "10.10.30.20", vendor: "Example Printers", auth: "mab" }),
+  ],
+  [VAN_SITE]: [
+    wired({ site: VAN_SITE, sw: mac(0x403), port: "ge-0/0/4", mac: mac(0xb20001), ip: "10.40.10.21", vendor: "Dell" }),
+    wired({ site: VAN_SITE, sw: mac(0x403), port: "ge-0/0/6", mac: mac(0xb20002), ip: "10.40.10.22", vendor: "Lenovo" }),
+    wired({ site: VAN_SITE, sw: mac(0x403), port: "ge-0/0/14", mac: mac(0xb20003), ip: "10.40.10.23", vendor: "HP", ago: 2400 }),
+    wired({ site: VAN_SITE, sw: mac(0x401), port: "ge-0/0/6", mac: `${PHONE_OUI}a20101`, vlan: 20, ip: "10.40.20.31", vendor: "Avaya" }),
+  ],
+};
+const NAC_CLIENTS = [
+  { mac: mac(0xb10001), site_id: "site-hq", auth_type: "eap-tls", nacrule_name: "Corp wired (cert)", cert_cn: "alex-laptop.corp.example", last_seen: NOW - 120 },
+  { mac: mac(0xb10002), site_id: "site-hq", auth_type: "eap-tls", nacrule_name: "Corp wired (cert)", cert_cn: "blair-laptop.corp.example", last_seen: NOW - 120 },
+  { mac: mac(0xb10003), site_id: "site-hq", auth_type: "eap-peap", nacrule_name: "Corp wired (password)", last_seen: NOW - 120 },
+  { mac: mac(0xb10004), site_id: "site-hq", auth_type: "eap-tls", nacrule_name: "Corp wired (cert)", cert_cn: "devon-old-laptop", last_seen: NOW - 300 },
+  { mac: mac(0xb10005), site_id: "site-hq", auth_type: "eap-tls", nacrule_name: "Corp wired (cert)", cert_cn: "emery-mac.corp.example", last_seen: NOW - 120 },
+];
+
+// Switch events over the look-back: a BPDU-guard block at HQ, a loop and a
+// DDoS violation in Vancouver, plus the everyday noise the tool filters out.
+const devEvent = (site, sw, type, text, ago, port) => ({ site_id: site, mac: sw, type, text, timestamp: liveNow() - ago,
+  device_type: "switch", ...(port ? { port_id: port } : {}) });
+const SWITCH_EVENTS = {
+  "site-hq": [
+    devEvent("site-hq", mac(0x112), "SW_STP_BPDU_GUARD_BLOCKED", "BPDU received on edge port ge-0/0/3, port blocked by BPDU guard", 5400, "ge-0/0/3"),
+    devEvent("site-hq", mac(0x101), "SW_STP_TOPOLOGY_CHANGE", "Spanning tree topology change on ge-0/0/1", 5300, "ge-0/0/1"),
+    devEvent("site-hq", mac(0x111), "SW_CONFIGURED", "Configuration pushed", 86000),
+  ],
+  [VAN_SITE]: [
+    devEvent(VAN_SITE, mac(0x403), "SW_PORT_LOOP_DETECTED", "Loop detected on ge-0/0/22: loop-detect frames received", 9000, "ge-0/0/22"),
+    devEvent(VAN_SITE, mac(0x401), "SW_DDOS_PROTOCOL_VIOLATION_SET", "DDoS protocol group ARP violation on FPC 0", 7200),
+    devEvent(VAN_SITE, mac(0x401), "SW_DDOS_PROTOCOL_VIOLATION_CLEAR", "DDoS protocol group ARP violation cleared on FPC 0", 6600),
+    devEvent(VAN_SITE, mac(0x402), "SW_EVPN_DUPLICATE_MAC", "EVPN duplicate MAC 02:00:00:b2:00:09 detected on esi ae1", 3600),
+    devEvent(VAN_SITE, mac(0x403), "SW_PORT_UP", "ge-0/0/4 up", 1800, "ge-0/0/4"),
+  ],
+};
+const eventCount = (site) => {
+  const n = new Map();
+  for (const e of SWITCH_EVENTS[site] || []) n.set(e.type, (n.get(e.type) || 0) + 1);
+  return [...n].map(([type, count]) => ({ type, count }));
+};
+
+// Port counters that keep rising with the wall clock, so two snapshots a minute
+// apart give rates (Switch Fabric Load). Vancouver only, so older shots keep
+// their look.
+const tick = () => Math.floor(Date.now() / 1000);
+function portCounters(sw, p) {
+  const t = tick();
+  const busy = sw.mac === mac(0x401) || p.port_id === "ge-0/0/0" ? 9 : 1;
+  return { rx_pkts: t * 900 * busy + p.port_id.length, tx_pkts: t * 850 * busy, rx_bcast_pkts: t * 6 * busy, rx_mcast_pkts: t * 11 * busy,
+    rx_bps: 42000000 * busy, tx_bps: 38000000 * busy, last_seen: t - 20 };
+}
+const VAN_STATS = {
+  [mac(0x401)]: { mac_table_stats: { mac_table_count: 1840, max_mac_entries_supported: 288000 }, cpu_stat: { idle: 74 }, memory_stat: { usage: 52 } },
+  [mac(0x402)]: { mac_table_stats: { mac_table_count: 1795, max_mac_entries_supported: 288000 }, cpu_stat: { idle: 81 }, memory_stat: { usage: 49 } },
+  [mac(0x403)]: { mac_table_stats: { mac_table_count: 212, max_mac_entries_supported: 32000 }, cpu_stat: { idle: 63 }, memory_stat: { usage: 58 } },
+};
+
+// Applications at HQ, as the APs and the SSR WAN edge see them (Client Flow Explorer).
+const APPS = [
+  ["Microsoft Teams", "Collaboration", 9.1e9, 6.2e9, 41], ["Office 365", "Productivity", 7.4e9, 1.9e9, 58],
+  ["YouTube", "Streaming Media", 6.8e9, 0.3e9, 17], ["Zoom", "Collaboration", 3.2e9, 2.8e9, 9],
+  ["Salesforce", "Business", 2.1e9, 0.4e9, 22], ["Dropbox", "File Sharing", 1.7e9, 1.1e9, 6],
+  ["Netflix", "Streaming Media", 1.5e9, 0.05e9, 3], ["DNS", "Infrastructure", 0.2e9, 0.1e9, 61],
+];
+const appRow = ([app, , rx, tx, n]) => ({ app, rx_bytes: rx, tx_bytes: tx, total_bytes: rx + tx, num_clients: n });
+const APP_CLIENTS = (app) => {
+  const i = APPS.findIndex((a) => a[0].toLowerCase() === String(app).toLowerCase());
+  return Array.from({ length: Math.min(6, APPS[i]?.[4] || 0) }, (_, k) => ({ mac: mac(0x900a00 + k), count: 40 - k * 5 }));
+};
+
+// The switch CLI behind Switch Fabric Load and Disable Down Ports, in Junos's
+// own JSON shape: every value [{data}], every container a one-element list.
+const jx = (v) => (Array.isArray(v) ? v.map(jo) : v && typeof v === "object" ? [jo(v)] : [{ data: String(v) }]);
+const jo = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, jx(v)]));
+const junos = (o) => jo(o);
+const macText = (n) => mac(n).match(/../g).join(":");
+const DOWN = new Set([5, 14, 22, 23, 31, 38, 41, 44, 45, 46, 47]);
+const LAG = new Set([46, 47]);
+function terse(name) {
+  const ports = [];
+  const count = name === "van-acc-1" ? 48 : 8;
+  for (let i = 0; i < count; i += 1) {
+    const lag = name === "van-acc-1" && LAG.has(i);
+    ports.push({ name: `ge-0/0/${i}`, "admin-status": "up", "oper-status": DOWN.has(i) && name === "van-acc-1" ? "down" : "up",
+      "logical-interface": [{ name: `ge-0/0/${i}.0`, "address-family": [lag
+        ? { "address-family-name": "aenet", "ae-bundle-name": "ae0.0" } : { "address-family-name": "eth-switch" }] }] });
+  }
+  ports.push({ name: "xe-0/1/0", "admin-status": "up", "oper-status": "up",
+    "logical-interface": [{ name: "xe-0/1/0.0", "address-family": [{ "address-family-name": "eth-switch" }] }] });
+  return junos({ "interface-information": { "physical-interface": ports } });
+}
+function macTable(name, reads) {
+  const base = name === "van-acc-1" ? 0xc30000 : 0xc10000;
+  const n = name === "van-acc-1" ? 46 : 120;
+  const entries = [];
+  for (let i = 0; i < n + reads * 3; i += 1) {
+    // A few MACs age out and a few are learned between reads; one hops ports.
+    if (i < reads * 2) continue;
+    const port = i === 7 ? `ge-0/0/${reads % 2 ? 9 : 10}` : `ge-0/0/${i % 40}`;
+    entries.push({ "l2ng-l2-mac-address": macText(base + i), "l2ng-l2-mac-vlan-name": i % 4 ? "data" : "voice",
+      "l2ng-l2-mac-logical-interface": `${port}.0`, "l2ng-l2-mac-flags": "D" });
+  }
+  return junos({ "l2ng-l2ald-rtb-macdb": { "l2ng-l2ald-mac-entry-vlan": { "l2ng-mac-entry": entries } } });
+}
+
+/**
+ * The reply of one switch (by name) to one `show` command, or null for
+ * "syntax error". `reads` counts the switch's replies so far, so counters move.
+ */
+export function cliReply(name, cmd, reads) {
+  const core = /core/.test(name);
+  switch (cmd) {
+    case "show system uptime":
+      return junos({ "system-uptime-information": { "system-booted-time": { "time-length": "2w0d 04:12" } } });
+    case "show chassis routing-engine":
+      return junos({ "route-engine-information": { "route-engine": { "mastership-state": "master", "cpu-idle": core ? 71 : 58,
+        "cpu-user": core ? 19 : 30, "cpu-kernel": 9, "memory-buffer-utilization": core ? 52 : 61, "load-average-one": "0.84" } } });
+    case "show ethernet-switching table summary":
+      return junos({ "l2ng-l2ald-mac-entry-summary": { "mac-count-total": core ? 120 + reads * 3 : 46 + reads * 3 } });
+    case "show ethernet-switching table":
+      return macTable(name, reads);
+    case "show spanning-tree bridge":
+      return junos({ "stp-bridge": { "vst-bridge-parameters": { "topology-change-count": name === "van-acc-1" ? 40 + reads * 3 : 12,
+        "time-since-last-tc": name === "van-acc-1" ? "00:00:41" : "3d 02:10:00" } } });
+    case "show route summary":
+      return junos({ "route-summary-information": { "route-table": [
+        { "table-name": "inet.0", "destination-count": core ? 412 + (reads % 3) : 6, "total-route-count": core ? 820 : 6, "active-route-count": core ? 412 : 6,
+          protocols: [{ "protocol-name": "Direct", "protocol-route-count": 6, "active-route-count": 6 },
+            ...(core ? [{ "protocol-name": "BGP", "protocol-route-count": 800 + (reads % 3) * 2, "active-route-count": 400 }] : [])] },
+        ...(core ? [{ "table-name": "bgp.evpn.0", "destination-count": 1650 + reads * 4, "total-route-count": 3300, "active-route-count": 1650 }] : []),
+      ] } });
+    case "show arp no-resolve":
+      return junos({ "arp-table-information": { "arp-entry-count": core ? 96 : 3, "arp-table-entry": Array.from({ length: core ? 12 : 3 },
+        (_, i) => ({ "mac-address": macText(0xc10000 + i), "ip-address": `10.40.10.${30 + i}`, "interface-name": "irb.10" })) } });
+    case "show bgp summary":
+      return core ? junos({ "bgp-information": { "bgp-peer": [
+        { "peer-address": "10.40.255.1", "peer-as": 65001, "peer-state": "Established", "flap-count": 0, "elapsed-time": "2w0d 04:01" },
+        { "peer-address": "10.40.255.2", "peer-as": 65001, "peer-state": "Established", "flap-count": 1, "elapsed-time": "6d 11:20" },
+      ] } }) : null;
+    case "show evpn database":
+      return core ? junos({ "evpn-database-information": { "evpn-database-instance": { "mac-entry": Array.from({ length: 10 },
+        (_, i) => ({ "mac-address": macText(0xc30000 + i), "vlan-id": 10, "active-source": i === 3 && reads % 2 ? "ae1" : "ge-0/0/12" })) } } }) : null;
+    case "show interfaces terse":
+      return terse(name);
+    case "show chassis hardware":
+      return junos({ "chassis-inventory": { chassis: { name: "Chassis", "chassis-module": [{ name: "FPC 0", "chassis-sub-module": [
+        { name: "PIC 0", description: "48x10/100/1000 Base-T" },
+        { name: "PIC 1", description: "4x10G SFP+", "chassis-sub-sub-module": [{ name: "Xcvr 0", description: "SFP+-10G-SR" }] },
+      ] }] } } });
+    case "show configuration interfaces":
+      return junos({ configuration: { interfaces: { interface: [
+        { name: "ge-0/0/46", "ether-options": { "ieee-802.3ad": { bundle: "ae0" } } },
+        { name: "ge-0/0/47", "ether-options": { "ieee-802.3ad": { bundle: "ae0" } } },
+      ] } } });
+    default:
+      return null;
+  }
+}
+
 export function mist(path, query, host = "api.mist.com") {
   const m = (re) => path.match(re);
   let r;
@@ -472,6 +657,48 @@ export function mist(path, query, host = "api.mist.com") {
     return { body: { email: "demo.admin@example.com", privileges: [{ scope: "org", org_id: ORG_ID, name: "Demo Org", role: selfRole }] } };
   }
   if (path === "/const/alarm_defs") return { body: ALARM_DEFS };
+  // ---- 1.8.0 tools ----
+  if (path === "/const/device_events") return { body: [] };
+  if (path === `/orgs/${ORG_ID}/nac_clients/search`) return { body: { results: NAC_CLIENTS, total: NAC_CLIENTS.length } };
+  if ((r = m(/^\/sites\/([^/]+)\/wired_clients\/search$/))) {
+    let rows = WIRED[r[1]] || [];
+    if (query.get("mac")) rows = rows.filter((c) => c.mac === query.get("mac"));
+    if (query.get("ip")) rows = rows.filter((c) => c.ip.includes(query.get("ip")));
+    return { body: { results: rows, total: rows.length, limit: 1000 } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/wired_clients\/count$/))) {
+    const n = new Map();
+    for (const c of WIRED[r[1]] || []) n.set(c.device_mac[0], (n.get(c.device_mac[0]) || 0) + 1);
+    return { body: { results: [...n].map(([device_mac, count]) => ({ device_mac, count })) } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/devices\/events\/count$/))) return { body: { results: eventCount(r[1]) } };
+  if ((r = m(/^\/sites\/([^/]+)\/devices\/events\/search$/))) {
+    const t = query.get("type");
+    const rows = (SWITCH_EVENTS[r[1]] || []).filter((e) => !t || e.type === t);
+    return { body: { results: rows, total: rows.length } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/clients\/events\/count$/))) {
+    // 140 roams over the day; a short measurement window sees only a few.
+    const span = Number(query.get("end")) - Number(query.get("start"));
+    const roams = span > 0 && span < 3600 ? 3 : 140;
+    return { body: { results: r[1] === VAN_SITE ? [{ type: "CLIENT_ROAMED", count: roams }, { type: "CLIENT_AUTHENTICATED", count: 60 }] : [] } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/stats$/))) return { body: { num_clients: (CLIENTS[r[1]] || []).length * 12 } };
+  if ((r = m(/^\/sites\/([^/]+)\/insights\/top-app-by-bytes$/))) return { body: { results: r[1] === "site-hq" ? APPS.map(appRow) : [] } };
+  if ((r = m(/^\/sites\/([^/]+)\/insights\/device\/([0-9a-f]{12})\/top-app-by-bytes$/))) {
+    return { body: { results: r[1] === "site-hq" ? APPS.map((a) => ({ ...appRow(a), app: a[0].toUpperCase().replace(/ /g, "-") })) : [] } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/insights\/device\/([0-9a-f]{12})\/top-grouped-apps$/))) {
+    const cats = [...new Set(APPS.map((a) => a[1]))];
+    return { body: { results: r[1] === "site-hq" ? cats.map((category) => ({ category,
+      apps: APPS.filter((a) => a[1] === category).map((a) => ({ ...appRow(a), app: a[0].toUpperCase().replace(/ /g, "-") })) })) : [] } };
+  }
+  if ((r = m(/^\/sites\/([^/]+)\/stats\/apps\/count$/))) {
+    if (r[1] !== "site-hq") return { body: { results: [] } };
+    if (query.get("distinct") === "wcid") return { body: { results: APP_CLIENTS(query.get("app")) } };
+    const wan = query.has("wired");
+    return { body: { results: APPS.map((a) => ({ app: wan ? a[0].toUpperCase().replace(/ /g, "-") : a[0], count: a[4] * 30 })) } };
+  }
   if (path === `/orgs/${ORG_ID}/sites`) return { body: SITES };
   if (path === `/orgs/${ORG_ID}/templates`) return { body: TEMPLATES };
   if (path === `/orgs/${ORG_ID}/inventory`) {
@@ -495,7 +722,8 @@ export function mist(path, query, host = "api.mist.com") {
   if (path === `/orgs/${ORG_ID}/stats/tunnels/search`) return { body: { results: [], total: 0 } };
   if ((r = m(/^\/sites\/([^/]+)\/stats\/devices\/00000000-0000-0000-1000-([0-9a-f]{12})$/))) {
     const gw = GATEWAYS.find((g) => g.site === r[1] && g.mac === r[2]);
-    return gw ? { body: gatewayStats(gw) } : null;
+    const sw = SWITCHES.find((x) => x.site === r[1] && x.mac === r[2]);
+    return gw ? { body: gatewayStats(gw) } : sw ? { body: { ...switchStats(sw), ...(VAN_STATS[sw.mac] || {}) } } : null;
   }
   if ((r = m(/^\/sites\/[^/]+\/sle\/gateway\/[^/]+\/metrics$/))) return { body: { enabled: ["wan-link-health", "gateway-health"], supported: ["wan-link-health", "gateway-health"] } };
   if ((r = m(/^\/sites\/[^/]+\/sle\/gateway\/[^/]+\/metric\/([^/]+)\/summary-trend$/))) return { body: gatewaySle(r[1]) };
@@ -508,7 +736,9 @@ export function mist(path, query, host = "api.mist.com") {
   if ((r = m(/^\/sites\/([^/]+)\/stats\/devices$/))) {
     if (query.get("type") === "ap") return { body: r[1] === PHY_SITE ? apStats() : [] };
     if (query.get("type") === "gateway") return { body: GATEWAYS.filter((g) => g.site === r[1]).map((g) => gatewayStats(g)) };
-    return { body: SWITCHES.filter((s) => s.site === r[1]).map(switchStats) };
+    const sws = SWITCHES.filter((s) => s.site === r[1]).map((sw) => ({ ...switchStats(sw), ...(VAN_STATS[sw.mac] || {}) }));
+    if (query.get("type") === "all") return { body: [...sws, ...GATEWAYS.filter((g) => g.site === r[1]).map((g) => gatewayStats(g))] };
+    return { body: sws };
   }
   if (path === `/orgs/${ORG_ID}/networktemplates`) return { body: SWITCH_TEMPLATES };
   if (path === "/sites/site-hq/setting") {
@@ -539,7 +769,11 @@ export function mist(path, query, host = "api.mist.com") {
       const rows = GATEWAYS.filter((g) => g.site === r[1] && (!query.get("mac") || g.mac === query.get("mac"))).flatMap(gatewayPorts);
       return { body: { results: rows, total: rows.length } };
     }
-    const rows = SWITCHES.filter((s) => s.site === r[1]).flatMap((sw) => switchStats(sw).ports.map((p) => ({ ...p, mac: sw.mac })));
+    const rows = SWITCHES.filter((s) => s.site === r[1]).flatMap((sw) => switchStats(sw).ports.map((p) => ({ ...p, mac: sw.mac,
+      ...(sw.site === VAN_SITE ? portCounters(sw, p) : {}),
+      // HQ: a desk switch behind ge-0/0/3 tripped BPDU guard; Vancouver: a customer STP switch made ge-0/0/9 an alternate.
+      ...(sw.mac === mac(0x112) && p.port_id === "ge-0/0/3" ? { stp_state: "blocking", stp_role: "disabled" } : {}),
+      ...(sw.mac === mac(0x403) && p.port_id === "ge-0/0/2" ? { stp_state: "blocking", stp_role: "alternate", neighbor_system_name: "unknown-desk-switch" } : {}) })));
     return { body: { results: rows, total: rows.length } };
   }
   if ((r = m(/^\/sites\/([^/]+)\/devices$/))) return { body: SWITCHES.filter((s) => s.site === r[1]).map(siteDevice) };
@@ -548,7 +782,7 @@ export function mist(path, query, host = "api.mist.com") {
     return sw ? { body: { cli: configCmd(sw) } } : null;
   }
   if ((r = m(/^\/sites\/([^/]+)\/devices\/([^/]+)$/))) {
-    const sw = SWITCHES.find((s) => s.id === r[2]);
+    const sw = SWITCHES.find((s) => s.id === r[2] || devId(s) === r[2]);
     return sw ? { body: siteDevice(sw) } : null;
   }
   if ((r = m(/^\/sites\/([^/]+)\/alarms\/search$/))) {

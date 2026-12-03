@@ -73,6 +73,12 @@ test("every built-in tool card says what level it works at", async () => {
     "switch-report": "Site · Org",
     "switch-site-upgrade": "Site · Org",
     "wifi-clients": "Site · Org",
+    "switch-fabric-load": "Site",           // several sites, its own picker
+    "oui-device-finder": "Site · Org",
+    "switch-disable-down-ports": "Site",    // several sites, never the whole org
+    "client-flows": "Site · Client",
+    "stp-blocked-ports": "Site · Org",
+    "wired-dot1x-supplicants": "Site · Org",
   });
   assert.equal(scopeChip({ needs: { org: true } }), "Org");
 });

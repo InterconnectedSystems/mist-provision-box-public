@@ -17,6 +17,18 @@ security rules, and two complete working examples: a read-only report (the defau
 practice) and a tool that makes changes. Paste the prompt, paste the script or describe
 the report you want, and the assistant returns a file you can install.
 
+So that the assistant uses Mist's real endpoints and field names instead of guessing, the prompt
+also carries:
+
+- a reference of **every read-only Mist API endpoint** (546 GETs, with their query parameters and
+  reply fields two levels deep), generated from Mist's own OpenAPI spec;
+- the **Mist API conventions** (MAC and device id formats, epoch-second times, search vs list
+  endpoints, virtual chassis MACs, port_config range keys, the rate limit);
+- **facts verified against live Mist orgs** that the spec gets wrong or leaves out.
+
+The prompt is about 390 KB (roughly 100–130k tokens), so use an assistant with a large context window
+(Claude, or another assistant's long-context model). A tool file may be up to **4 MB**.
+
 ```
  your script or idea ─┐
                       ├─► AI assistant ─► my-report.js ─► Manage tools → Install ─► new tool card

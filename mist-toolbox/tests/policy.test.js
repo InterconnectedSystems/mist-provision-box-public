@@ -126,7 +126,8 @@ test("tools are never handed the token", async () => {
 
 // Built-in tools are read-only unless they are labelled as making changes,
 // and only the tools named here may be. Adding one is a deliberate decision.
-const WRITE_BUILTINS = new Set(["ap-site-upgrade.js", "ssid-client-lists.js", "switch-site-upgrade.js"]);
+const WRITE_BUILTINS = new Set(["ap-site-upgrade.js", "ssid-client-lists.js", "switch-disable-down-ports.js",
+  "switch-site-upgrade.js"]);
 
 test("a built-in tool that makes changes says so, and is one we chose", async () => {
   for (const file of BUILTIN_TOOLS) {

@@ -3,14 +3,15 @@
 **A workbench for Juniper Mist and SSR workflows that you can extend yourself.**
 Mist Provision Box is a Chrome/Edge extension that turns Mist API work into one-click tools: pick
 an org, pick a site, run the tool, and get the answer on screen and as an Excel workbook. It ships
-with 17 built-in tools for reports, troubleshooting and firmware upgrades, and they are only the
-starting point.
+with 23 built-in tools for reports, troubleshooting, switch-port clean-up and firmware upgrades, and
+they are only the starting point.
 
 **Create your own.** A tool is one JavaScript file. The extension supplies everything around it:
 the menu card, credentials, site picker, settings form, progress, preview and Excel output.
 Describe the workflow you want (or paste a script you already have) to any AI assistant along with
-the built-in prompt, install the file it gives you, and it appears in the menu.
-[How to create a tool](#create-your-own-tools).
+the built-in prompt, install the file it gives you, and it appears in the menu. The prompt carries
+Mist's whole read-only API (every GET endpoint, with its parameters and reply fields) so the AI
+uses real endpoints and field names instead of guessing. [How to create a tool](#create-your-own-tools).
 
 **No Python or backend dependencies.** Everything runs in your browser and talks straight to the
 Mist API: there is no server to host and nothing to install beyond the extension.
@@ -37,7 +38,8 @@ updating and troubleshooting: **[INSTALL.md](INSTALL.md)**.
 
 > [!WARNING]
 > **Use at your own risk.** Mist Provision Box includes tools that **make changes** to your Juniper
-> Mist organization (firmware upgrades, banned and approved client lists, WLAN settings), and it
+> Mist organization (firmware upgrades, banned and approved client lists, WLAN settings, disabling
+> switch ports), and it
 > lets you install your own tools and tools written by others or by an AI assistant.
 > **InterconnectedSystems is not responsible for any misuse of this software, including malicious
 > or unauthorized use of any tool, built in or added**, or for any outage, data loss or other
@@ -51,7 +53,8 @@ updating and troubleshooting: **[INSTALL.md](INSTALL.md)**.
 **Read-only reporting by default, and tools that make changes when you need them.** Mist Provision
 Box is the write-enabled edition of Mist Toolbox. The built-in tools only read, except
 **Switch Site Upgrade** and **AP Site Upgrade**, which schedule firmware upgrades, and
-**SSID Banned / Approved Clients**, which sets Mist's client lists. A tool that makes changes,
+**SSID Banned / Approved Clients**, which sets Mist's client lists, and **Disable Down Switch
+Ports**, which sets unused switch ports to the disabled profile. A tool that makes changes,
 built in or added by you, is labelled **Makes changes**, warned about when you install it, and
 asks for confirmation before it runs.
 
@@ -126,6 +129,51 @@ asks for confirmation before it runs.
   with its upgrade ID, shows an upgrade's status (both exported to Excel) and cancels one.
   Makes changes, so nothing is sent until you preview, schedule and confirm.
   *(Switch Site Upgrade)*
+- **Rate how busy the switching fabric is, and why**: two snapshots a few minutes apart plus
+  Mist's event history, scored on ten dimensions (MAC table scale, MAC moves and churn, STP
+  topology changes, wireless roaming, routing scale and churn, broadcast/multicast, throughput,
+  control plane, port flaps). Each site and switch gets a level (Quiet to Under stress), a 0–100
+  load index and a load profile, plus findings with recommended actions, an `.xlsx` and a PDF
+  report. Read-only: it changes nothing. *(Switch Fabric Load)*
+
+> [!IMPORTANT]
+> **Switch Fabric Load needs an admin-level (write-capable) API token for its full measurement.**
+> The tool itself is read-only and never changes anything, but Mist opens the switch shell, which
+> the tool uses for its CLI readings (MAC moves, STP changes, route churn), **only for admin-level
+> tokens**. With a read-only (Observer) token it says so up front and measures from Mist's REST
+> stats alone. The same applies to the live CLI in Flow Path Analyzer, Disable Down Switch Ports
+> and Client Flow Explorer's SRX sessions.
+
+- **Find devices by vendor OUI**: enter one or more OUIs (or whole MACs) and get every wired
+  device with that prefix, at one site or the whole org: the switch and port it is on, the port's
+  description, profile and what the profile sets, PoE state and draw, the LLDP neighbour and the
+  STP state. *(OUI Device Finder)*
+- **Disable the switch ports nobody uses**: pick sites (never the whole org), then the
+  connected switches and virtual chassis there. A pre-change inventory reads every port from the
+  switch itself (`show chassis hardware`, `show interfaces terse`), including unconfigured ports
+  and empty SFP cages, with learned MACs from Mist. Every down port is ticked for review; LAG
+  members, EVPN fabric links and routed ports are never offered. It then sets the chosen ports to
+  the `disabled` profile in each switch's port config (splitting any range entry so nothing else
+  changes), runs a post-change inventory and saves the pre, post and diff workbooks.
+  **Makes changes**: it needs a token that can make changes, and nothing is sent until you
+  review the list and press *Disable*. *(Disable Down Switch Ports)*
+- **Find spanning-tree blocks, loops and DDoS violations**: over the past 1–7 days, every port
+  that went into STP blocking and why (BPDU guard, loop protect, root protect, alternate/backup),
+  every Mist loop event (port loop detected, EVPN fabric loop, duplicate MAC) and every DDoS
+  protection violation, with cleared ones marked. In an EVPN fabric any alternate port is
+  flagged red: it means a customer's STP switch is plugged into an access port.
+  *(STP, Loop & DDoS Events)*
+- **Catalogue every wired 802.1X supplicant**: by switch, port and VLAN, with identity, auth
+  method and state, and (with Mist Access Assurance) EAP type, certificate CN and NAC rule.
+  Failed attempts are red, ports with more than one supplicant are flagged, and MAB clients can
+  be added. *(Wired 802.1X Supplicants)*
+
+### Applications and clients
+- **See a site's applications and who uses them**: every application the APs and the SSR or
+  SRX WAN edge saw, by category, with bytes each way and Mist's application health. Pick one to
+  list its client MACs and its live SRX sessions; click a MAC to open that client's flows, link
+  health, events, Teams/Zoom calls and essential services (DNS, DHCP, NTP…) in a pop-out.
+  Read-only; the SRX sessions need an admin-level token. *(Client Flow Explorer)*
 
 ### Routing
 - **See every BGP session and WAN peer path at once**: switch BGP (EVPN overlay and underlay),
@@ -156,14 +204,15 @@ asks for confirmation before it runs.
 - **Excel output**: header styling, frozen header row, filters and sized columns,
   timestamped filenames, saved to your downloads.
 - **Read-only by default**: every built-in tool only reads except Switch Site Upgrade, AP Site
-  Upgrade and SSID Banned / Approved Clients, and every
+  Upgrade, SSID Banned / Approved Clients and Disable Down Switch Ports, and every
   card says **Read-only** or **Makes changes**. A tool that makes changes shows a red banner and asks for confirmation,
   naming the org and your token's permission, before it runs. Best practice is a read-only
   (Observer) token unless you are about to make changes.
 - **The token stays on Mist**: it lives in that tab's memory only, is never saved, is never given
   to a tool, and is wiped after 30 idle minutes. The page's security policy lets nothing on it
-  reach any host except the Mist regions in the region list. Live CLI sessions to switches and SRX (Flow Path
-  Analyzer) go to the same regions' Mist `api-ws` hosts and run only `show` commands.
+  reach any host except the Mist regions in the region list. Live CLI sessions to switches and SRX
+  (Flow Path Analyzer, Switch Fabric Load, Disable Down Switch Ports, Client Flow Explorer) go to
+  the same regions' Mist `api-ws` hosts and run only `show` commands.
 
 ## Create your own tools
 
@@ -175,6 +224,19 @@ You don't have to write the file either. The extension carries **its own LLM spe
 [`TOOL_PROMPT.md`](mist-toolbox/docs/TOOL_PROMPT.md): a ready-made prompt that teaches any AI
 assistant the tool format, the helpers, the security rules and two full working examples: a
 read-only report (the default) and a tool that makes changes.
+
+To make AI-written tools work the first time, the prompt also carries:
+
+- **The Mist read-only API reference**: every GET endpoint in Mist's OpenAPI spec (546 of them),
+  with its query parameters and reply fields, generated from the spec by
+  `mist-toolbox/scripts/gen-api-reference.mjs`. The AI is told to use only these.
+- **Mist API conventions**: MAC and device id formats, epoch-second times, search vs list
+  endpoints, virtual chassis MACs, port_config range keys, the rate limit.
+- **Facts verified against live Mist orgs** that the spec gets wrong or leaves out, such as
+  filters `stats/apps/count` silently ignores and the admin token the switch CLI needs.
+- How to build a graphical tool with its own view, and the shared helpers a tool may import.
+
+A tool file may be up to **4 MB**.
 
 1. **Manage tools → Copy AI prompt**
 2. Paste it into Claude, ChatGPT, Copilot or any assistant, then paste your existing
@@ -206,6 +268,18 @@ SSR's flow table filling up and 1.8 % loss on its WAN port. Each WAN edge shows 
 its last 24 h of WAN SLEs.
 
 ![Switch and WAN edge ports in hop order, and Find next hop offering the SSR's peer path](mist-toolbox/docs/screenshots/09i-flow-path-next-hop.png)
+
+### New in 1.8.0
+
+![Switch Fabric Load results](mist-toolbox/docs/screenshots/09k-fabric-load-results.png)
+**Switch Fabric Load.** How busy each site and switch is, and what kind of load: ten dimensions
+scored Idle to Severe, a load profile, and findings with recommended actions.
+
+| | |
+|---|---|
+| ![Switch Fabric Load, switches and the admin-token notice](mist-toolbox/docs/screenshots/09k1-fabric-load-switches.png)<br>**Switch Fabric Load**: the admin-token notice, switches and window | ![Disable Down Switch Ports, review](mist-toolbox/docs/screenshots/09m-disable-down-ports-review.png)<br>**Disable Down Switch Ports** (makes changes): every down port ticked for review |
+| ![OUI Device Finder](mist-toolbox/docs/screenshots/09l-oui-device-finder.png)<br>**OUI Device Finder**: devices by vendor OUI, with port, profile and PoE | ![STP, Loop & DDoS Events](mist-toolbox/docs/screenshots/09o-stp-loop-ddos.png)<br>**STP, Loop & DDoS Events**: blocks, loops and violations, worst first |
+| ![Wired 802.1X Supplicants](mist-toolbox/docs/screenshots/09p-wired-dot1x.png)<br>**Wired 802.1X Supplicants**: every supplicant by port | ![Client Flow Explorer](mist-toolbox/docs/screenshots/09n-client-flow-explorer.png)<br>**Client Flow Explorer**: a site's applications by category |
 
 ### SSID Banned / Approved Clients
 
@@ -249,13 +323,16 @@ tabs and problem rows highlighted. These are rendered from the actual downloaded
 | ![Additional CLI workbook](mist-toolbox/docs/screenshots/38-xlsx-additional-cli.png)<br>**Switch Additional CLI**: CLI Lines | ![Wi-Fi PHY workbook](mist-toolbox/docs/screenshots/39-xlsx-wifi-phy.png)<br>**Client Wi-Fi PHY Inspector**: Findings |
 | ![Wi-Fi Clients workbook](mist-toolbox/docs/screenshots/40-xlsx-wifi-clients.png)<br>**Wi-Fi Clients Export**: WiFi_Clients | ![SSID Report workbook](mist-toolbox/docs/screenshots/41-xlsx-ssid.png)<br>**SSID Report**: SSIDs by Site |
 | ![Switch Report workbook](mist-toolbox/docs/screenshots/42-xlsx-switch-report.png)<br>**Switch Software Report**: Switches | ![Flow Path workbook](mist-toolbox/docs/screenshots/43-xlsx-flow-path.png)<br>**Flow Path Analyzer**: Verdict |
+| ![Fabric Load workbook](mist-toolbox/docs/screenshots/44-xlsx-fabric-load.png)<br>**Switch Fabric Load**: Switches | ![OUI workbook](mist-toolbox/docs/screenshots/45-xlsx-oui-devices.png)<br>**OUI Device Finder**: Devices |
+| ![Disable ports pre-change workbook](mist-toolbox/docs/screenshots/46-xlsx-disable-ports-pre.png)<br>**Disable Down Switch Ports**: PRE_CHANGE inventory, Ports | ![STP workbook](mist-toolbox/docs/screenshots/47-xlsx-stp-findings.png)<br>**STP, Loop & DDoS Events**: Findings |
+| ![802.1X workbook](mist-toolbox/docs/screenshots/48-xlsx-dot1x.png)<br>**Wired 802.1X Supplicants**: Supplicants | |
 
 Every screenshot with a caption: [`mist-toolbox/docs/screenshots/`](mist-toolbox/docs/screenshots/README.md).
 
 ## What's in this repository
 
 - [`mist-toolbox/`](mist-toolbox/) is the extension (the folder keeps its original name): tools,
-  shared libraries, docs and 314 tests (`npm test`).
+  shared libraries, docs and 370 tests (`npm test`).
 - The original scripts (`mist_*.py`, `site-wifi-clients.py`, `pre-post-check-gui.py`,
   `mist_switch_report.js`, `site-alarms.js`, `client-wifi-phy.js`, `switch-psu-status.js`,
   `switch-additional-cli.js`, `switch-site-upgrade.py`, `bgp-sessions.js`, `ssid-client-lists.js`)
