@@ -342,11 +342,16 @@ try {
   await shot("00-chrome-extensions", "chrome://extensions — Developer mode on, Mist Toolbox loaded with Load unpacked");
 
   await go(extUrl("toolbox.html"));
+  // The menu loads tools/tools.json asynchronously: wait for every card before shooting.
+  const allCards = `document.querySelectorAll("[data-tool]").length >= ${JSON.parse(await readFile(new URL("../../tools/tools.json", import.meta.url), "utf8")).length}`;
+  await waitFor(allCards, "all tool cards");
   await shot("01-home-signed-out", "Tool menu before a token is validated");
 
   await setValue("#token", "demo-token-not-a-real-credential");
   await click("#btnConnect");
   await waitFor("!document.getElementById('orgRow').classList.contains('hidden')", "org list");
+  await waitFor(allCards, "all tool cards");
+  await sleep(500);
   await shot("02-home", "Tool menu with each tool's level (Site · Org, Site · Client, SSR Conductor)");
 
   await runTool("ssid-report");
