@@ -10,9 +10,14 @@ Fastest route: open `tool-template.js` (next to this guide), copy it, and
 change it. It is read-only, which is best practice. For a tool that makes
 changes to Mist (provisioning a site, say), start from
 `tool-template-writes.js` instead and read section 5 first. Converting an
-existing Python or Node script? Use **Copy AI prompt** in the Manage tools
-panel. It holds everything in this guide plus both templates, ready to paste
-into an AI assistant along with your script.
+existing Python or Node script, or describing a new workflow? Use **Copy AI
+prompt** in the Manage tools panel. It holds everything in this guide, both
+templates, the Mist API conventions and live-verified facts, and a reference of
+every read-only Mist API endpoint (546 GETs, with their query parameters and
+reply fields), generated from Mist's OpenAPI spec. Paste it into an AI
+assistant along with your script or description.
+
+A tool file may be up to **4 MB**.
 
 
 ## 1. It is not a Node or Python script
@@ -279,6 +284,30 @@ What the user sees for such a tool:
 A complete example: `tool-template-writes.js`, next to this guide.
 
 
+## 5b. Getting the Mist API right
+
+LLM-written tools fail most often on a guessed endpoint or field name. The AI
+prompt (`TOOL_PROMPT.md`) therefore carries:
+
+- **Mist API conventions**: MAC and id formats, epoch-second times, search vs
+  list endpoints (`ctx.searchAll` vs `ctx.getAll`), `type=` on device calls,
+  virtual chassis MACs, port_config range keys, the rate limit.
+- **Facts verified live**, which override the spec: `ctx.mistGet` returns
+  `null` on a 404; `ctx.junosShow` needs an admin token and a 30 s command
+  budget; `stats/apps/count` ignores some filters; and more.
+- **The read-only API reference**: every GET endpoint in Mist's OpenAPI spec,
+  with query parameters and reply fields two levels deep. It sits between the
+  `MIST-API:BEGIN` / `MIST-API:END` markers and is regenerated with
+  `npm run api-ref -- <path to mist.openapi.json>` (download it from
+  `github.com/mistsys/mist_openapi`). Only names and types are copied, never
+  the spec's examples.
+
+Tools that draw their own view (`mount`, or `run()` returning
+`{ rendered: true }` after drawing into `ctx.mount`) and the shared helpers a
+tool may import (`../lib/switchlist.js`, `../lib/switchports.js`,
+`../lib/junos-shell.js`, `../lib/subnet.js`) are described in the prompt too.
+
+
 ## 6. Installing
 
 **From the toolbox:** home screen, **Manage tools**, choose the `.js`. If the
@@ -286,7 +315,7 @@ check passes, press **Install**. A tool that makes changes shows a strong red
 warning in the check; read it, then Install if you mean to. The first time in
 a tab you pick the extension's folder (the one chosen with *Load unpacked*)
 and allow the browser to edit it. The file is written to `tools/`, listed in
-`tools/tools.json`, and the card appears straight away. If the new tool fails
+`tools/tools.json`, and the card appears straight away. Files over 4 MB are refused. If the new tool fails
 to load, both files are put back as they were.
 
 **Removing:** every tool you added has a **Remove** button under its card on

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/",
-    "scan": "node scripts/scan-tools.mjs"
+    "scan": "node scripts/scan-tools.mjs",
+    "api-ref": "node scripts/gen-api-reference.mjs"
   }
 }

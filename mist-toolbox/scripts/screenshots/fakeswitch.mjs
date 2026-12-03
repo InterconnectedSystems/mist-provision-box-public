@@ -23,9 +23,11 @@ import { join } from "node:path";
  * Start the fake switch on 127.0.0.1:`port`.
  * `switches` maps the jwt the /shell fixture hands out to
  * { name, mtu, grow: { "<group>/<counter>": perRead } }.
+ * `reply(name, command, n)` answers any other `show` command with Junos JSON
+ * (n: how often this session was asked it before), or null for a syntax error.
  * Returns { close(), log } where log lists what the switches were sent.
  */
-export async function startFakeSwitch({ port, workDir, fixturePath, switches }) {
+export async function startFakeSwitch({ port, workDir, fixturePath, switches, reply = () => null }) {
   const key = join(workDir, "fakeswitch-key.pem");
   const cert = join(workDir, "fakeswitch-cert.pem");
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api-ws.mist.com",
@@ -47,6 +49,7 @@ export async function startFakeSwitch({ port, workDir, fixturePath, switches }) 
 
     const prompt = `demo@${sw.name}> `;
     let reads = 0;
+    const asked = new Map();   // command -> times answered, for reply()
     const send = (text) => {
       const body = Buffer.from(text, "utf8");
       for (let i = 0; i < body.length; i += 4096) {
@@ -81,7 +84,15 @@ export async function startFakeSwitch({ port, workDir, fixturePath, switches }) 
         if (line === "exit") { sock.end(); return; }
         if (line.startsWith("set cli")) { send(`${line} \r\nScreen set\r\n\r\n{master:0}\r\n${prompt}`); continue; }
         const m = line.match(/^show interfaces extensive (\S+) \| display json \| no-more$/);
-        if (!m) { send(`${line}\r\nerror: syntax error\r\n\r\n{master:0}\r\n${prompt}`); continue; }
+        if (!m) {
+          const c = line.match(/^(show .+?) \| display json \| no-more$/);
+          const n = c ? (asked.get(c[1]) || 0) : 0;
+          if (c) asked.set(c[1], n + 1);
+          const j = c ? reply(sw.name, c[1], n) : null;
+          if (!j) { send(`${line}\r\nerror: syntax error\r\n\r\n{master:0}\r\n${prompt}`); continue; }
+          setTimeout(() => send(`${line} \r\n\x00${sprinkle(JSON.stringify(j, null, 2))}\r\n\r\n{master:0}\r\n${prompt}`), 80);
+          continue;
+        }
         reads += 1;
         const j = JSON.parse(JSON.stringify(fixture));
         const pi = j["interface-information"][0]["physical-interface"][0];

@@ -55,7 +55,7 @@ const RULES = [
 
 const ALLOWED_IMPORT = /^\.\.\/(lib\/[\w.-]+\.js|mist\.js|engine\/[\w.-]+\.js)$/;
 
-export const MAX_TOOL_BYTES = 1024 * 1024;
+export const MAX_TOOL_BYTES = 4 * 1024 * 1024;
 
 export const WRITE_WARNING = "This tool can CHANGE your Mist configuration (POST, PUT, PATCH or DELETE). "
   + "Read it before installing, and run it only with a token that should be allowed to make these changes. "
@@ -81,7 +81,7 @@ export function checkToolSource(text, filename = "") {
     return { problems, warnings, writeWarnings, writes: false, id: "", name: "" };
   }
   if (!src.trim()) problems.push("The file is empty.");
-  if (src.length > MAX_TOOL_BYTES) problems.push("The file is over 1 MB — that is not a single tool.");
+  if (src.length > MAX_TOOL_BYTES) problems.push("The file is over 4 MB — that is not a single tool.");
 
   const node = NODE.filter(([re]) => re.test(src)).map(([, what]) => what);
   if (node.length) {

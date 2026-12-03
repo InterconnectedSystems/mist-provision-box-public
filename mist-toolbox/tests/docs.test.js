@@ -88,3 +88,45 @@ test("the docs viewer only opens the shipped docs", async () => {
     await read(`docs/${doc}`);
   }
 });
+
+test("TOOL_PROMPT.md embeds the generated read-only Mist API reference, above the paste line", async () => {
+  const prompt = await read("docs/TOOL_PROMPT.md");
+  const begin = prompt.indexOf("<!-- MIST-API:BEGIN spec ");
+  const end = prompt.indexOf("<!-- MIST-API:END -->");
+  assert.ok(begin > 0 && end > begin, "run npm run api-ref -- <mist.openapi.json>");
+  const ref = prompt.slice(begin, end);
+  assert.ok((ref.match(/^GET \//gm) || []).length > 400, "the reference lists the GET endpoints");
+  assert.ok(!/^(POST|PUT|PATCH|DELETE) \//m.test(ref), "only read-only endpoints are embedded");
+  assert.match(ref, /^GET \/sites\/\{site_id\}\/wired_clients\/search/m);
+  assert.ok(prompt.indexOf("PASTE YOUR SCRIPT BELOW") > end, "the paste line stays after the reference");
+  assert.ok(prompt.length < 1024 * 1024, "the prompt stays small enough to paste");
+});
+
+test("the API reference generator keeps names and types only", async () => {
+  const { buildReference } = await import("../scripts/gen-api-reference.mjs");
+  const spec = {
+    info: { version: "1.0" },
+    paths: {
+      "/api/v1/sites/{site_id}/things/search": {
+        get: {
+          tags: ["Things"], summary: "searchThings",
+          parameters: [{ in: "query", name: "kind", schema: { type: "string", enum: ["a", "b"] } },
+            { in: "query", name: "limit", schema: { type: "integer" } }],
+          responses: { 200: { content: { "application/json": { schema: { $ref: "#/components/schemas/res" } } } } },
+        },
+        post: { summary: "makeThing" },
+      },
+    },
+    components: { schemas: {
+      res: { type: "object", properties: { results: { type: "array", items: { $ref: "#/components/schemas/thing" } } } },
+      thing: { type: "object", example: { owner: "someone@example.com" },
+        properties: { mac: { type: "string", example: "5c5b35000001" }, vlan: { type: ["integer", "null"] } } },
+    } },
+  };
+  const { text, count } = buildReference(spec, "f".repeat(64));
+  assert.equal(count, 1);
+  assert.match(text, /GET \/sites\/\{site_id\}\/things\/search — searchThings/);
+  assert.match(text, /q: kind=a\|b, limit:int/);
+  assert.match(text, /→ \{results\[\]\{mac, vlan:int\}\}/);
+  assert.ok(!/makeThing|example\.com|5c5b35000001/.test(text), "no write ops, no examples");
+});

@@ -3,8 +3,8 @@
 A Chrome/Edge extension (Manifest V3) that gathers the Juniper Mist and SSR
 reporting scripts in this repository into one place, plus the existing
 Mist Disconnect Console. It is the write-enabled edition of Mist Toolbox: the
-built-in tools only read, except Switch Site Upgrade, AP Site Upgrade and SSID
-Banned / Approved Clients, and tools you add may also make changes to Mist. Every tool that makes changes is
+built-in tools only read, except Switch Site Upgrade, AP Site Upgrade, SSID
+Banned / Approved Clients and Disable Down Switch Ports, and tools you add may also make changes to Mist. Every tool that makes changes is
 labelled, warned about and confirmed before it runs.
 
 Everything runs in the browser. There is no Python to install, no server to run,
@@ -73,7 +73,8 @@ drop-down, and holds `mist.js` to being the only code that opens a socket.
 Every card says **Read-only** or **Makes changes**. A tool that makes changes
 shows a red banner and asks for confirmation, naming the org and the token's
 permission, before it runs. The built-in tools are read-only, except Switch
-Site Upgrade, AP Site Upgrade and SSID Banned / Approved Clients; `tests/policy.test.js` allows only the built-ins it names to make
+Site Upgrade, AP Site Upgrade, SSID Banned / Approved Clients and Disable Down Switch Ports;
+`tests/policy.test.js` allows only the built-ins it names to make
 changes, and requires each to declare `writes: true`.
 
 ## The tools
@@ -96,6 +97,12 @@ changes, and requires each to declare `writes: true`.
 | **IP Blocks / IRB Report** | `mist_ip_blocks.py` | Site · Org | Mist token + org |
 | **Switch Port Inventory** | `mist_switch_port_inventory.py` | Site · Org | Mist token + org |
 | **Flow Path Analyzer** (its own screen: switch ports, WAN edge ports (SRX, SSR), peer paths and WAN tunnels in hop order across sites; live `show interfaces extensive` counters from switches and SRX over Mist's remote shell, Mist's stats for SSR and as the fallback; WAN loss/latency/jitter, WAN edge health, 24 h WAN SLEs, find next hop, a verdict, save/load a flow) | none: new (replaced Port Stats Correlator in 1.7.0) | Site · Org | Mist token + org; an admin-level token for the live device CLI |
+| **Switch Fabric Load** (read-only; its own screen: two snapshots a few minutes apart plus Mist's event history, ten load dimensions scored per site and switch, findings, `.xlsx` and PDF report) | none: new in 1.8.0 | Site | Mist token + org; **an admin-level (write-capable) token for the switch CLI readings**: the tool changes nothing, but Mist opens the switch shell only for admin tokens. Without one it measures from REST only |
+| **Disable Down Switch Ports** (makes changes; its own screen: sites → connected switches → pre-change inventory from the switch CLI → review → disable → post-change inventory → diff, three `.xlsx` files; LAG, EVPN fabric and routed ports never touched) | none: new in 1.8.0 | Site | Mist token + org; an admin token (it reads the switch CLI and PUTs the device port config) |
+| **OUI Device Finder** | none: new in 1.8.0 | Site · Org | Mist token + org |
+| **STP, Loop & DDoS Events** | none: new in 1.8.0 | Site · Org | Mist token + org |
+| **Wired 802.1X Supplicants** | none: new in 1.8.0 | Site · Org | Mist token + org |
+| **Client Flow Explorer** (its own view: a site's applications by category from the APs and the WAN edge, their clients and live SRX sessions, a pop-out per client) | none: new in 1.8.0 | Site · Client | Mist token + org; an admin-level token for the SRX sessions |
 | **SSR Pre/Post Check** | `pre-post-check-gui.py` | SSR Conductor | Conductor URL + username/password (opens in its own tab) |
 
 
@@ -142,8 +149,13 @@ in the panel) and start from `docs/tool-template.js` (read-only), or from
 token check, then `ctx.mistWrite`). To convert an existing
 Python or Node script, press **Copy AI prompt**, paste the prompt into an AI
 assistant, add your script at the end, and install the file it returns.
+The prompt also carries a reference of every read-only Mist API endpoint (546
+GETs with their query parameters and reply fields), generated from Mist's
+OpenAPI spec: `npm run api-ref -- <path to mist.openapi.json>` rewrites it
+between the `MIST-API:BEGIN` / `MIST-API:END` markers. A tool file may be up to
+4 MB.
 `tests/docs.test.js` keeps the guide's `ctx` table and tool keys, the prompt's
-rules and both examples in step with the code.
+rules, both examples and the API reference in step with the code.
 
 
 
@@ -178,5 +190,6 @@ tools/
   registry.js          loader and validator
   *.js                 one file per tool
 scripts/scan-tools.mjs regenerates tools.json from the directory
+scripts/gen-api-reference.mjs  writes the read-only Mist API reference into docs/TOOL_PROMPT.md
 tests/                 node --test, no dependencies
 ```

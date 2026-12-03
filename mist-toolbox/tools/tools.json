@@ -1,19 +1,25 @@
 [
   "ap-site-upgrade.js",
   "bgp-sessions.js",
+  "client-flow-explorer.js",
   "client-wifi-phy.js",
   "disconnect-console.js",
   "flow-path-analyzer.js",
   "ip-blocks.js",
+  "oui-device-finder.js",
   "port-inventory.js",
   "site-alarms.js",
   "ssid-client-lists.js",
   "ssid-report.js",
   "ssr-pre-post.js",
+  "stp-blocked-ports.js",
   "switch-additional-cli.js",
   "switch-configs.js",
+  "switch-disable-down-ports.js",
+  "switch-fabric-load.js",
   "switch-psu-status.js",
   "switch-report.js",
   "switch-site-upgrade.js",
-  "wifi-clients.js"
+  "wifi-clients.js",
+  "wired-dot1x-supplicants.js"
 ]
